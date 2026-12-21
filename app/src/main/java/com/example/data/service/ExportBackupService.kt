@@ -1,5 +1,6 @@
 package com.example.data.service
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -8,14 +9,17 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.print.PageRange
 import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.example.data.model.AppSettings
 import com.example.data.model.BackupStats
@@ -226,10 +230,51 @@ class ExportBackupService(private val context: Context) {
         drawFooter()
         pdf.finishPage(page)
 
-        val file = File(exportsDir, "pubudu_report_${FormatUtils.fileStampNow()}.pdf")
+        val slug = report.fileSlug.ifBlank { FormatUtils.fileStampNow() }
+        val file = File(exportsDir, "Pubudu_Sweets_${slug}.pdf")
         FileOutputStream(file).use { pdf.writeTo(it) }
         pdf.close()
         file
+    }
+
+    suspend fun generateExcelReport(
+        report: ReportSummary,
+        settings: AppSettings,
+    ): File = withContext(Dispatchers.IO) {
+        val rawSlug = report.fileSlug.ifBlank { FormatUtils.fileStampNow() }
+        val safeSlug = rawSlug.replace(Regex("[^A-Za-z0-9_\\-]"), "_")
+        val file = File(exportsDir, "Pubudu_Sweets_${safeSlug}.xlsx")
+        XlsxReportWriter.writeReportWorkbook(file, report, settings)
+        file
+    }
+
+    /**
+     * Saves a generated report directly into Downloads/Pubudu Sweets/ on Android 10+ (zero permissions).
+     * Returns a user-friendly saved path label, or null on older Android versions.
+     */
+    suspend fun saveFileToDownloads(file: File, mimeType: String): String? = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@withContext null
+        try {
+            val resolver = context.contentResolver
+            val subFolder = "${Environment.DIRECTORY_DOWNLOADS}/Pubudu Sweets"
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, file.name)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.RELATIVE_PATH, subFolder)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return@withContext null
+            resolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { input -> input.copyTo(out) }
+            } ?: return@withContext null
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            "Downloads/Pubudu Sweets/${file.name}"
+        } catch (_: Exception) {
+            null
+        }
     }
 
     suspend fun generateCsvReport(

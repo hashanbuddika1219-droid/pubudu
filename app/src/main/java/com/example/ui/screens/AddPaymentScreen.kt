@@ -259,7 +259,7 @@ fun AddPaymentScreen(
                         value = cashText,
                         onValueChange = { cashText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
                         label = { Text("Cash Paid (LKR) *") },
-                        placeholder = { Text("2000") },
+                        placeholder = { Text("1000") },
                         leadingIcon = { Icon(Icons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -281,7 +281,7 @@ fun AddPaymentScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(500, 1000, 1500, 2000, 2500, 5000).forEach { preset ->
+                    listOf(1000, 1500, 3000, 4000).forEach { preset ->
                         FilterChip(
                             selected = cashText.replace(",", "") == preset.toString(),
                             onClick = { cashText = preset.toString() },

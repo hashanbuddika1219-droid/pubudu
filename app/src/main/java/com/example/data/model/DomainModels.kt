@@ -134,6 +134,7 @@ data class ReportSummary(
     val dailyBreakdown: List<DailyTrendPoint>,
     val visits: List<VehicleVisitRecord>,
     val payments: List<PaymentRecord>,
+    val fileSlug: String = "",
 )
 
 data class AppSettings(

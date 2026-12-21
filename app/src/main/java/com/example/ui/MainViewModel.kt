@@ -33,6 +33,7 @@ import com.example.data.service.ExportBackupService
 import com.example.data.service.LocalFilePhotoStorageService
 import com.example.data.service.MlKitPlateOcrService
 import com.example.data.service.OcrPlateResult
+import com.example.data.service.PhotoSaveResult
 import com.example.data.service.PhotoStorageService
 import com.example.data.service.PlateOcrService
 import com.example.data.service.ReportCalculator
@@ -63,6 +64,7 @@ data class VehicleRegistrationUiState(
     val isSaving: Boolean = false,
     val ocrResult: OcrPlateResult? = null,
     val savedPhotoPath: String? = null,
+    val photoError: String? = null,
 )
 
 class MainViewModel(
@@ -173,39 +175,73 @@ class MainViewModel(
 
     fun processPickedPhoto(uri: Uri, onResult: (String, OcrPlateResult) -> Unit) {
         viewModelScope.launch {
-            _regState.value = _regState.value.copy(isScanningOcr = true, ocrResult = null)
-            val savedPath = photoStorageService.persistPhotoFromUri(uri)
-            if (savedPath == null) {
-                _regState.value = _regState.value.copy(isScanningOcr = false)
-                _toastMessage.tryEmit("Failed to load selected photo.")
-                return@launch
+            _regState.value = _regState.value.copy(isScanningOcr = true, ocrResult = null, photoError = null)
+            when (val result = photoStorageService.saveUniquePhotoFromUri(uri)) {
+                is PhotoSaveResult.Duplicate -> {
+                    _regState.value = _regState.value.copy(
+                        isScanningOcr = false,
+                        photoError = result.message,
+                    )
+                    _toastMessage.tryEmit("Duplicate photo blocked — please use a new photo.")
+                }
+                is PhotoSaveResult.Error -> {
+                    _regState.value = _regState.value.copy(
+                        isScanningOcr = false,
+                        photoError = result.message,
+                    )
+                    _toastMessage.tryEmit(result.message)
+                }
+                is PhotoSaveResult.Success -> {
+                    val previousDraft = _regState.value.savedPhotoPath
+                    if (previousDraft != null && previousDraft != result.path && !isPhotoReferenced(previousDraft)) {
+                        photoStorageService.deletePhotoIfExists(previousDraft)
+                    }
+                    val ocr = plateOcrService.recognizeFromFilePath(result.path)
+                    _regState.value = _regState.value.copy(
+                        isScanningOcr = false,
+                        savedPhotoPath = result.path,
+                        ocrResult = ocr,
+                        photoError = null,
+                    )
+                    onResult(result.path, ocr)
+                }
             }
-            val ocr = plateOcrService.recognizeFromFilePath(savedPath)
-            _regState.value = _regState.value.copy(
-                isScanningOcr = false,
-                savedPhotoPath = savedPath,
-                ocrResult = ocr,
-            )
-            onResult(savedPath, ocr)
         }
     }
 
     fun processCapturedPhoto(tempFile: File, onResult: (String, OcrPlateResult) -> Unit) {
         viewModelScope.launch {
-            _regState.value = _regState.value.copy(isScanningOcr = true, ocrResult = null)
-            val savedPath = photoStorageService.persistPhotoFromFile(tempFile)
-            if (savedPath == null) {
-                _regState.value = _regState.value.copy(isScanningOcr = false)
-                _toastMessage.tryEmit("Failed to save captured photo.")
-                return@launch
+            _regState.value = _regState.value.copy(isScanningOcr = true, ocrResult = null, photoError = null)
+            when (val result = photoStorageService.saveUniquePhotoFromFile(tempFile)) {
+                is PhotoSaveResult.Duplicate -> {
+                    _regState.value = _regState.value.copy(
+                        isScanningOcr = false,
+                        photoError = result.message,
+                    )
+                    _toastMessage.tryEmit("Duplicate photo blocked — please take a new photo.")
+                }
+                is PhotoSaveResult.Error -> {
+                    _regState.value = _regState.value.copy(
+                        isScanningOcr = false,
+                        photoError = result.message,
+                    )
+                    _toastMessage.tryEmit(result.message)
+                }
+                is PhotoSaveResult.Success -> {
+                    val previousDraft = _regState.value.savedPhotoPath
+                    if (previousDraft != null && previousDraft != result.path && !isPhotoReferenced(previousDraft)) {
+                        photoStorageService.deletePhotoIfExists(previousDraft)
+                    }
+                    val ocr = plateOcrService.recognizeFromFilePath(result.path)
+                    _regState.value = _regState.value.copy(
+                        isScanningOcr = false,
+                        savedPhotoPath = result.path,
+                        ocrResult = ocr,
+                        photoError = null,
+                    )
+                    onResult(result.path, ocr)
+                }
             }
-            val ocr = plateOcrService.recognizeFromFilePath(savedPath)
-            _regState.value = _regState.value.copy(
-                isScanningOcr = false,
-                savedPhotoPath = savedPath,
-                ocrResult = ocr,
-            )
-            onResult(savedPath, ocr)
         }
     }
 
@@ -218,8 +254,22 @@ class MainViewModel(
         }
     }
 
+    fun clearPhotoError() {
+        _regState.value = _regState.value.copy(photoError = null)
+    }
+
     fun clearRegistrationDraft() {
+        val draftPath = _regState.value.savedPhotoPath
+        if (draftPath != null && !isPhotoReferenced(draftPath)) {
+            photoStorageService.deletePhotoIfExists(draftPath)
+        }
         _regState.value = VehicleRegistrationUiState()
+    }
+
+    private fun isPhotoReferenced(path: String): Boolean {
+        return vehicles.value.any { it.photoPath == path } ||
+            visits.value.any { it.photoPath == path } ||
+            payments.value.any { it.photoPath == path }
     }
 
     fun clearPendingPayment() {
@@ -416,14 +466,28 @@ class MainViewModel(
 
     fun deleteVehicleAndHistory(vehicleId: String) {
         viewModelScope.launch {
+            val vehiclePhotos = buildSet {
+                vehicles.value.filter { it.id == vehicleId }.mapNotNullTo(this) { it.photoPath }
+                visits.value.filter { it.vehicleId == vehicleId }.mapNotNullTo(this) { it.photoPath }
+                payments.value.filter { it.vehicleId == vehicleId }.mapNotNullTo(this) { it.photoPath }
+            }
             vehicleRepository.deleteVehicleAndRecords(vehicleId)
+            vehiclePhotos.forEach { photoStorageService.deletePhotoIfExists(it) }
             _toastMessage.tryEmit("Vehicle and related records deleted.")
         }
     }
 
     fun deleteVisit(visitId: String) {
         viewModelScope.launch {
+            val visitPhoto = visits.value.firstOrNull { it.id == visitId }?.photoPath
             vehicleRepository.deleteVisit(visitId)
+            if (visitPhoto != null &&
+                vehicles.value.none { it.photoPath == visitPhoto } &&
+                payments.value.none { it.photoPath == visitPhoto } &&
+                visits.value.none { it.id != visitId && it.photoPath == visitPhoto }
+            ) {
+                photoStorageService.deletePhotoIfExists(visitPhoto)
+            }
             _toastMessage.tryEmit("Arrival record deleted.")
         }
     }
@@ -460,6 +524,10 @@ class MainViewModel(
         viewModelScope.launch {
             try {
                 val file = exportBackupService.generateReportPdf(report, settings.value)
+                val savedAt = exportBackupService.saveFileToDownloads(file, "application/pdf")
+                if (savedAt != null) {
+                    _toastMessage.tryEmit("Saved to $savedAt")
+                }
                 exportBackupService.shareFile(file, "application/pdf", "${report.title} - ${report.periodLabel}")
             } catch (e: Exception) {
                 _toastMessage.tryEmit("PDF export failed: ${e.localizedMessage}")
@@ -470,10 +538,17 @@ class MainViewModel(
     fun exportReportCsv(report: ReportSummary) {
         viewModelScope.launch {
             try {
-                val file = exportBackupService.generateCsvReport(report, settings.value)
-                exportBackupService.shareFile(file, "text/csv", "${report.title} (Excel CSV)")
+                val mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                val file = exportBackupService.generateExcelReport(report, settings.value)
+                val savedAt = exportBackupService.saveFileToDownloads(file, mime)
+                if (savedAt != null) {
+                    _toastMessage.tryEmit("Excel saved: $savedAt")
+                } else {
+                    _toastMessage.tryEmit("Excel report ready: ${file.name}")
+                }
+                exportBackupService.shareFile(file, mime, "${report.title} (${report.periodLabel})")
             } catch (e: Exception) {
-                _toastMessage.tryEmit("Excel CSV export failed: ${e.localizedMessage}")
+                _toastMessage.tryEmit("Excel export failed: ${e.localizedMessage}")
             }
         }
     }

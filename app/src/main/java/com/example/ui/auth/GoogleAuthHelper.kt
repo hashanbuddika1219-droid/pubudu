@@ -26,6 +26,40 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+import android.content.pm.PackageManager
+import android.os.Build
+import java.security.MessageDigest
+import androidx.credentials.exceptions.GetCredentialException
+
+/**
+ * Returns the uppercase colon-separated SHA-1 fingerprint of the certificate signing this APK.
+ */
+@Suppress("DEPRECATION")
+fun getAppSha1Fingerprint(context: Context): String? = try {
+    val pm = context.packageManager
+    val sigBytes: ByteArray? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val signingInfo = info.signingInfo
+        val cert = when {
+            signingInfo == null -> null
+            signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners.firstOrNull()
+            else -> signingInfo.signingCertificateHistory.firstOrNull()
+        }
+        cert?.toByteArray()
+    } else {
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+        info.signatures?.firstOrNull()?.toByteArray()
+    }
+    sigBytes?.let { bytes ->
+        MessageDigest.getInstance("SHA-1")
+            .digest(bytes)
+            .joinToString(":") { "%02X".format(it) }
+    }
+} catch (e: Exception) {
+    Log.w("Auth", "Unable to read APK SHA-1 fingerprint: ${e.message}")
+    null
+}
+
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -77,7 +111,8 @@ fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.d("Auth", "Silent auto sign-in skipped: ${e.javaClass.simpleName}: ${e.message}")
             onUnauthenticated()
         }
     }
@@ -92,7 +127,7 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {},
+    onAuthCancelled: (String?) -> Unit = {},
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context.")
@@ -121,14 +156,33 @@ fun onGoogleSignInClicked(
                 onAuthError("Unexpected credential type returned.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val rawMessage = e.message?.trim().orEmpty()
+            Log.w("Auth", "Google Sign-In cancelled/rejected: $rawMessage", e)
+            val looksLikeConfigError =
+                rawMessage.contains("28444") ||
+                    rawMessage.contains("developer", ignoreCase = true) ||
+                    rawMessage.contains("not set up", ignoreCase = true) ||
+                    rawMessage.contains("mismatch", ignoreCase = true) ||
+                    rawMessage.contains("reauth", ignoreCase = true) ||
+                    rawMessage.contains("sha", ignoreCase = true) ||
+                    rawMessage.contains("signature", ignoreCase = true)
+            if (looksLikeConfigError) {
+                onAuthError(
+                    "Google Sign-In failed because this APK's SHA-1 fingerprint is not registered in Firebase Console.\nDetails: $rawMessage",
+                )
+            } else {
+                onAuthCancelled(rawMessage.ifEmpty { null })
+            }
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google credential available: ${e.message}", e)
             onAuthError("No Google account found on this device. Add a Google account in device Settings and try again.")
         } catch (e: GetCredentialUnsupportedException) {
             Log.w("Auth", "Credential Manager unsupported: ${e.message}", e)
             onAuthError("Google Sign-In is not supported on this device or emulator image.")
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "Credential Manager error (${e.type}): ${e.message}", e)
+            val details = e.message?.trim().takeIf { !it.isNullOrEmpty() } ?: e.type
+            onAuthError("Google Sign-In error: $details")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

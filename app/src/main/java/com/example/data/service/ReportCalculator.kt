@@ -112,6 +112,7 @@ object ReportCalculator {
             visits = filteredVisits,
             payments = filteredPayments,
             datesForTrend = listOf(dateIso),
+            fileSlug = dateIso,
         )
     }
 
@@ -125,13 +126,19 @@ object ReportCalculator {
         val safeEnd = if (startIso <= endIso) endIso else startIso
         val filteredVisits = visits.filter { it.visitDate in safeStart..safeEnd }
         val filteredPayments = payments.filter { it.paymentDate in safeStart..safeEnd }
-        val allDates = FormatUtils.datesInRange(safeStart, safeEnd, maxDays = 62)
+        val allDates = FormatUtils.datesInRange(safeStart, safeEnd, maxDays = 93)
+        val slug = if (safeStart == safeEnd) safeStart else "${safeStart}_to_${safeEnd}"
         return assembleReport(
-            title = "Custom Date Range Report",
-            periodLabel = "${FormatUtils.formatDisplayDate(safeStart)} – ${FormatUtils.formatDisplayDate(safeEnd)}",
+            title = "Date Range Business Report",
+            periodLabel = if (safeStart == safeEnd) {
+                FormatUtils.formatDisplayDate(safeStart)
+            } else {
+                "${FormatUtils.formatDisplayDate(safeStart)} – ${FormatUtils.formatDisplayDate(safeEnd)}"
+            },
             visits = filteredVisits,
             payments = filteredPayments,
             datesForTrend = allDates,
+            fileSlug = slug,
         )
     }
 
@@ -151,6 +158,7 @@ object ReportCalculator {
             visits = filteredVisits,
             payments = filteredPayments,
             datesForTrend = FormatUtils.datesInRange(first, last, maxDays = 31),
+            fileSlug = "${prefix}_Monthly",
         )
     }
 
@@ -187,6 +195,7 @@ object ReportCalculator {
             visits = filteredVisits,
             payments = filteredPayments,
             datesForTrend = emptyList(),
+            fileSlug = "${year}_Yearly",
         )
     }
 
@@ -196,16 +205,19 @@ object ReportCalculator {
         visits: List<VehicleVisitRecord>,
         payments: List<PaymentRecord>,
         datesForTrend: List<String>,
+        fileSlug: String,
     ): ReportSummary {
-        val busCount = visits.count { it.category == VehicleCategory.BUS }
-        val vanCount = visits.count { it.category == VehicleCategory.VAN }
-        val otherCount = visits.size - busCount - vanCount
-        val uniqueVehicles = (visits.map { it.registrationNumber } + payments.map { it.registrationNumber })
+        val sortedVisits = visits.sortedWith(compareBy({ it.visitDate }, { it.arrivalTime }, { it.registrationNumber }))
+        val sortedPayments = payments.sortedWith(compareBy({ it.paymentDate }, { it.paymentTime }, { it.registrationNumber }))
+        val busCount = sortedVisits.count { it.category == VehicleCategory.BUS }
+        val vanCount = sortedVisits.count { it.category == VehicleCategory.VAN }
+        val otherCount = sortedVisits.size - busCount - vanCount
+        val uniqueVehicles = (sortedVisits.map { it.registrationNumber } + sortedPayments.map { it.registrationNumber })
             .toSet().size
 
         val trendPoints = datesForTrend.map { d ->
-            val dv = visits.count { it.visitDate == d }
-            val dp = payments.filter { it.paymentDate == d }
+            val dv = sortedVisits.count { it.visitDate == d }
+            val dp = sortedPayments.filter { it.paymentDate == d }
             DailyTrendPoint(
                 date = d,
                 label = FormatUtils.formatShortDate(d),
@@ -218,17 +230,18 @@ object ReportCalculator {
         return ReportSummary(
             title = title,
             periodLabel = periodLabel,
-            totalArrivals = visits.size,
+            totalArrivals = sortedVisits.size,
             uniqueVehicles = uniqueVehicles,
             busCount = busCount,
             vanCount = vanCount,
             otherCount = otherCount,
-            totalParcels = payments.sumOf { it.parcelsGiven },
-            totalCashLkr = payments.sumOf { it.cashPaidLkr },
-            categoryBreakdown = buildCategoryBreakdown(visits, payments),
+            totalParcels = sortedPayments.sumOf { it.parcelsGiven },
+            totalCashLkr = sortedPayments.sumOf { it.cashPaidLkr },
+            categoryBreakdown = buildCategoryBreakdown(sortedVisits, sortedPayments),
             dailyBreakdown = trendPoints,
-            visits = visits,
-            payments = payments,
+            visits = sortedVisits,
+            payments = sortedPayments,
+            fileSlug = fileSlug,
         )
     }
 

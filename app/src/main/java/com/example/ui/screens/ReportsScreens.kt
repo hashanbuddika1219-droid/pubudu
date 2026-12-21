@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +56,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.VehiclePhotoThumb
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DailyReportScreen(
     viewModel: MainViewModel,
@@ -63,9 +66,17 @@ fun DailyReportScreen(
     val visits by viewModel.visits.collectAsStateWithLifecycle()
     val payments by viewModel.payments.collectAsStateWithLifecycle()
 
-    var selectedDate by remember { mutableStateOf(FormatUtils.todayIso()) }
-    val report = remember(selectedDate, visits, payments) {
-        viewModel.buildDailyReport(selectedDate)
+    val today = remember { FormatUtils.todayIso() }
+    var isRangeMode by remember { mutableStateOf(false) }
+    var selectedDate by remember { mutableStateOf(today) }
+    var startDate by remember {
+        mutableStateOf(FormatUtils.lastNDates(7, today).firstOrNull() ?: today)
+    }
+    var endDate by remember { mutableStateOf(today) }
+
+    val report = remember(isRangeMode, selectedDate, startDate, endDate, visits, payments) {
+        if (isRangeMode) viewModel.buildRangeReport(startDate, endDate)
+        else viewModel.buildDailyReport(selectedDate)
     }
 
     LazyColumn(
@@ -75,11 +86,51 @@ fun DailyReportScreen(
     ) {
         item {
             LedgerCard {
-                DatePickerField(
-                    label = "Select Report Date",
-                    isoDate = selectedDate,
-                    onDateSelected = { selectedDate = it },
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !isRangeMode,
+                        onClick = { isRangeMode = false },
+                        label = { Text("Single Date") },
+                    )
+                    FilterChip(
+                        selected = isRangeMode,
+                        onClick = { isRangeMode = true },
+                        label = { Text("Date Range") },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+
+                if (!isRangeMode) {
+                    DatePickerField(
+                        label = "Select Report Date",
+                        isoDate = selectedDate,
+                        onDateSelected = { selectedDate = it },
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DatePickerField(
+                            label = "From Date",
+                            isoDate = startDate,
+                            onDateSelected = { startDate = it },
+                            modifier = Modifier.weight(1f),
+                        )
+                        DatePickerField(
+                            label = "To Date",
+                            isoDate = endDate,
+                            onDateSelected = { endDate = it },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    QuickRangeChips(
+                        today = today,
+                        onSelectRange = { start, end ->
+                            startDate = start
+                            endDate = end
+                        },
+                    )
+                }
+
                 Spacer(Modifier.height(12.dp))
                 ReportExportBar(
                     onExportPdf = { viewModel.exportReportPdf(report) },
@@ -91,11 +142,27 @@ fun DailyReportScreen(
 
         item { ReportKpiGrid(report) }
 
+        if (isRangeMode) {
+            item {
+                LedgerCard {
+                    SectionHeader(title = "Daily Expenditure Trend", subtitle = report.periodLabel)
+                    Spacer(Modifier.height(8.dp))
+                    CashBarChart(points = report.dailyBreakdown)
+                }
+            }
+        }
+
         item {
             LedgerCard {
                 SectionHeader(title = "Category Breakdown", subtitle = report.periodLabel)
                 Spacer(Modifier.height(10.dp))
                 CategoryBreakdownList(breakdown = report.categoryBreakdown)
+            }
+        }
+
+        if (isRangeMode) {
+            item {
+                DailyBreakdownListCard(report)
             }
         }
 
@@ -105,7 +172,7 @@ fun DailyReportScreen(
                 Spacer(Modifier.height(8.dp))
                 if (report.visits.isEmpty()) {
                     Text(
-                        text = "No vehicles recorded on ${report.periodLabel}.",
+                        text = "No vehicles recorded for ${report.periodLabel}.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -122,7 +189,17 @@ fun DailyReportScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 PlateBadge(plateNumber = v.registrationNumber, compact = true)
                                 Text(
-                                    text = FormatUtils.formatDisplayTime(v.arrivalTime) + if (v.notes.isNotBlank()) " • ${v.notes}" else "",
+                                    text = buildString {
+                                        if (isRangeMode) {
+                                            append(FormatUtils.formatShortDate(v.visitDate))
+                                            append(" • ")
+                                        }
+                                        append(FormatUtils.formatDisplayTime(v.arrivalTime))
+                                        if (v.notes.isNotBlank()) {
+                                            append(" • ")
+                                            append(v.notes)
+                                        }
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -139,6 +216,7 @@ fun DailyReportScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RangeReportScreen(
     viewModel: MainViewModel,
@@ -184,6 +262,14 @@ fun RangeReportScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                QuickRangeChips(
+                    today = today,
+                    onSelectRange = { start, end ->
+                        startDate = start
+                        endDate = end
+                    },
+                )
                 Spacer(Modifier.height(12.dp))
                 ReportExportBar(
                     onExportPdf = { viewModel.exportReportPdf(report) },
@@ -520,6 +606,96 @@ private fun PaymentRecordsSection(report: ReportSummary) {
                     )
                 }
                 if (idx < report.payments.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickRangeChips(
+    today: String,
+    onSelectRange: (String, String) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(
+            selected = false,
+            onClick = { onSelectRange(today, today) },
+            label = { Text("Today", style = MaterialTheme.typography.labelSmall) },
+        )
+        FilterChip(
+            selected = false,
+            onClick = {
+                val start = FormatUtils.lastNDates(7, today).firstOrNull() ?: today
+                onSelectRange(start, today)
+            },
+            label = { Text("Last 7 Days", style = MaterialTheme.typography.labelSmall) },
+        )
+        FilterChip(
+            selected = false,
+            onClick = {
+                val start = FormatUtils.dateToIso(FormatUtils.currentYear(), FormatUtils.currentMonthIndex(), 1)
+                onSelectRange(start, today)
+            },
+            label = { Text("This Month", style = MaterialTheme.typography.labelSmall) },
+        )
+        FilterChip(
+            selected = false,
+            onClick = {
+                val curYear = FormatUtils.currentYear()
+                val curMonth = FormatUtils.currentMonthIndex()
+                val (prevYear, prevMonth) = if (curMonth == 0) (curYear - 1) to 11 else curYear to (curMonth - 1)
+                val (first, last) = FormatUtils.monthBounds(prevYear, prevMonth)
+                onSelectRange(first, last)
+            },
+            label = { Text("Last Month", style = MaterialTheme.typography.labelSmall) },
+        )
+    }
+}
+
+@Composable
+private fun DailyBreakdownListCard(report: ReportSummary) {
+    LedgerCard {
+        SectionHeader(title = "Daily Breakdown", subtitle = "Sorted by date")
+        Spacer(Modifier.height(8.dp))
+        val activeDays = report.dailyBreakdown
+            .filter { it.visitCount > 0 || it.cashLkr > 0 || it.parcels > 0 }
+            .sortedBy { it.date }
+        if (activeDays.isEmpty()) {
+            EmptyStatePanel(
+                title = "No activity in range",
+                message = "No vehicles or payments were recorded between the selected dates.",
+            )
+        } else {
+            activeDays.forEachIndexed { idx, d ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = FormatUtils.formatDisplayDate(d.date),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                            text = "${d.visitCount} arrivals • ${d.parcels} parcels",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = FormatUtils.formatLkr(d.cashLkr),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (idx < activeDays.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             }
         }
     }
