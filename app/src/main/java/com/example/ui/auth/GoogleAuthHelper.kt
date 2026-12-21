@@ -9,6 +9,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -121,6 +123,12 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credential available: ${e.message}", e)
+            onAuthError("No Google account found on this device. Add a Google account in device Settings and try again.")
+        } catch (e: GetCredentialUnsupportedException) {
+            Log.w("Auth", "Credential Manager unsupported: ${e.message}", e)
+            onAuthError("Google Sign-In is not supported on this device or emulator image.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

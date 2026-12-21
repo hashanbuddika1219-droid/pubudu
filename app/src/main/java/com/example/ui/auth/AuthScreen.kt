@@ -63,20 +63,14 @@ fun AuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var isLoading by remember { mutableStateOf(false) }
-    var isCheckingSession by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
-            onAuthSuccess = {
-                isCheckingSession = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = {
-                isCheckingSession = false
-            },
+            onAuthSuccess = onAuthSuccess,
+            onUnauthenticated = {},
             scope = scope,
         )
     }
@@ -216,7 +210,7 @@ fun AuthScreen(
                                     },
                                 )
                             },
-                            enabled = !isLoading && !isCheckingSession,
+                            enabled = !isLoading,
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(vertical = 14.dp, horizontal = 20.dp),
                             modifier = Modifier
@@ -224,14 +218,14 @@ fun AuthScreen(
                                 .height(52.dp)
                                 .testTag("google_sign_in_button"),
                         ) {
-                            if (isLoading || isCheckingSession) {
+                            if (isLoading) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     color = MaterialTheme.colorScheme.onPrimary,
                                     strokeWidth = 2.dp,
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Text(if (isCheckingSession) "Checking session..." else "Signing in...")
+                                Text("Signing in...")
                             } else {
                                 Text(
                                     text = "Sign in with Google",
