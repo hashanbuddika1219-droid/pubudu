@@ -53,6 +53,52 @@ jobs:
             echo "Firebase Console (Project: \`gen-lang-client-0905620522\`, Package: \`com.aistudio.pubudusweets.gkxmpz\`) -> Project settings -> Add fingerprint."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Prepare & Verify google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Loaded app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+            echo "Loaded app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+          fi
+
+          if [ ! -f app/google-services.json ]; then
+            echo "::error::Missing app/google-services.json! Without it, Gradle cannot generate R.string.default_web_client_id (or Firebase config). Either add app/google-services.json to your repo (private repos only) or save its contents in GitHub Secret GOOGLE_SERVICES_JSON."
+            exit 1
+          fi
+
+          python3 - <<'EOF'
+          import json, sys
+          try:
+              with open("app/google-services.json", "r", encoding="utf-8") as f:
+                  data = json.load(f)
+          except Exception as e:
+              print(f"::error::app/google-services.json is not valid JSON: {e}")
+              sys.exit(1)
+
+          pkg = "com.aistudio.pubudusweets.gkxmpz"
+          clients = data.get("client", [])
+          matched = [
+              c for c in clients
+              if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == pkg
+          ]
+          if not matched:
+              print(f"::error::app/google-services.json has no Android client for package '{pkg}'.")
+              sys.exit(1)
+
+          oauth_clients = matched[0].get("oauth_client", [])
+          has_web_client = any(o.get("client_type") == 3 for o in oauth_clients)
+          if not has_web_client:
+              print("::error::app/google-services.json is missing an OAuth client with client_type 3 (Web client ID), which is required to generate R.string.default_web_client_id. Enable Google Sign-In in Firebase Console and re-download google-services.json.")
+              sys.exit(1)
+
+          print("Verified app/google-services.json contains package name and Web OAuth client (client_type 3).")
+          EOF
+
       - name: Build APK
         run: |
           chmod +x gradlew
