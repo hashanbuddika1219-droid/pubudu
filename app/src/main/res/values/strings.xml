@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Pubudu Sweets</string>
+    <string name="shop_full_name">Galewela Pubudu Sweets House</string>
+    <string name="shop_subtitle">Vehicle &amp; Payment Management System</string>
+    <string name="cd_vehicle_photo">Vehicle photograph</string>
+    <string name="cd_banner_art">Minimalist transit ledger illustration</string>
+    <string name="cd_open_menu">Open navigation menu</string>
+    <string name="cd_navigate_back">Navigate back</string>
+    <string name="cd_scan_plate">Scan number plate with OCR</string>
+    <string name="cd_take_photo">Capture vehicle photograph</string>
+    <string name="cd_pick_photo">Choose vehicle photograph from gallery</string>
+    <string name="cd_edit_record">Edit record</string>
+    <string name="cd_delete_record">Delete record</string>
+    <string name="cd_export_report">Export report</string>
+    <string name="cd_print_report">Print report</string>
+    <string name="cd_clear_search">Clear search</string>
+</resources>

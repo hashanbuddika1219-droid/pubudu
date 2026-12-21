@@ -1,0 +1,6 @@
+{
+  "name": "Pubudu Sweets",
+  "description": "Galewela Pubudu Sweets House – Vehicle, Parcel & Cash Management System",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

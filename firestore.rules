@@ -1,0 +1,214 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCategory(cat) {
+      return cat is string && cat in ['BUS', 'VAN', 'LORRY', 'CAR', 'THREE_WHEELER', 'OTHER'];
+    }
+
+    function isValidIsoDate(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTime24(t) {
+      return t is string && t.size() == 5 && t.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalValidId(data, field) {
+      return !(field in data) || isValidId(data[field]);
+    }
+
+    function isValidServerTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidVehicle(data, userId) {
+      return data.userId == userId &&
+        data.registrationNumber is string &&
+        data.registrationNumber.size() >= 1 &&
+        data.registrationNumber.size() <= 24 &&
+        isValidCategory(data.category) &&
+        isOptionalString(data, 'photoPath', 600) &&
+        isValidIsoDate(data.firstVisitDate) &&
+        isValidTime24(data.firstArrivalTime) &&
+        data.notes is string &&
+        data.notes.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.createdAt <= request.time &&
+        data.updatedAt is timestamp &&
+        data.updatedAt <= request.time;
+    }
+
+    function isValidVisit(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.vehicleId) &&
+        data.registrationNumber is string &&
+        data.registrationNumber.size() >= 1 &&
+        data.registrationNumber.size() <= 24 &&
+        isValidCategory(data.category) &&
+        isOptionalString(data, 'photoPath', 600) &&
+        isValidIsoDate(data.visitDate) &&
+        isValidTime24(data.arrivalTime) &&
+        data.notes is string &&
+        data.notes.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.createdAt <= request.time;
+    }
+
+    function isValidPayment(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.vehicleId) &&
+        isOptionalValidId(data, 'visitId') &&
+        data.registrationNumber is string &&
+        data.registrationNumber.size() >= 1 &&
+        data.registrationNumber.size() <= 24 &&
+        isValidCategory(data.category) &&
+        isOptionalString(data, 'photoPath', 600) &&
+        data.parcelsGiven is int &&
+        data.parcelsGiven >= 0 &&
+        data.parcelsGiven <= 100000 &&
+        (data.cashPaidLkr is int || data.cashPaidLkr is float) &&
+        data.cashPaidLkr > 0 &&
+        data.cashPaidLkr <= 100000000 &&
+        isValidIsoDate(data.paymentDate) &&
+        isValidTime24(data.paymentTime) &&
+        data.notes is string &&
+        data.notes.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.createdAt <= request.time &&
+        data.updatedAt is timestamp &&
+        data.updatedAt <= request.time;
+    }
+
+    // --- User-Scoped Subcollections ---
+    match /users/{userId} {
+      // No profile doc needed directly; keep locked unless explicitly used
+      allow read, write: if false;
+
+      match /vehicles/{vehicleId} {
+        allow get: if isOwner(userId) && isValidId(vehicleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(vehicleId) &&
+          incoming().keys().hasAll([
+            'userId', 'registrationNumber', 'category',
+            'firstVisitDate', 'firstArrivalTime', 'notes',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'registrationNumber', 'category', 'photoPath',
+            'firstVisitDate', 'firstArrivalTime', 'notes',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidVehicle(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(vehicleId) &&
+          isValidVehicle(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidServerTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'registrationNumber', 'category', 'photoPath', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(vehicleId);
+      }
+
+      match /visits/{visitId} {
+        allow get: if isOwner(userId) && isValidId(visitId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(visitId) &&
+          incoming().keys().hasAll([
+            'userId', 'vehicleId', 'registrationNumber', 'category',
+            'visitDate', 'arrivalTime', 'notes', 'createdAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'vehicleId', 'registrationNumber', 'category',
+            'photoPath', 'visitDate', 'arrivalTime', 'notes', 'createdAt'
+          ]) &&
+          isValidVisit(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(visitId) &&
+          isValidVisit(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().vehicleId == existing().vehicleId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'registrationNumber', 'category'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(visitId);
+      }
+
+      match /payments/{paymentId} {
+        allow get: if isOwner(userId) && isValidId(paymentId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(paymentId) &&
+          incoming().keys().hasAll([
+            'userId', 'vehicleId', 'registrationNumber', 'category',
+            'parcelsGiven', 'cashPaidLkr', 'paymentDate', 'paymentTime',
+            'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'vehicleId', 'visitId', 'registrationNumber', 'category',
+            'photoPath', 'parcelsGiven', 'cashPaidLkr', 'paymentDate',
+            'paymentTime', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidPayment(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(paymentId) &&
+          isValidPayment(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().vehicleId == existing().vehicleId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidServerTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'registrationNumber', 'category', 'parcelsGiven',
+            'cashPaidLkr', 'paymentDate', 'paymentTime', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(paymentId);
+      }
+    }
+  }
+}

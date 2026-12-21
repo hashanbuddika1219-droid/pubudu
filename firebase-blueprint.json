@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Registered vehicle profile owned by an authenticated shop operator.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "registrationNumber": {
+          "type": "string",
+          "description": "Normalized uppercase vehicle registration number (1..24 chars)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["BUS", "VAN", "LORRY", "CAR", "THREE_WHEELER", "OTHER"],
+          "description": "Vehicle category enum name."
+        },
+        "photoPath": {
+          "type": "string",
+          "description": "Optional device-local JPEG photograph path (0..600 chars)."
+        },
+        "firstVisitDate": {
+          "type": "string",
+          "description": "First recorded arrival date in yyyy-MM-dd format."
+        },
+        "firstArrivalTime": {
+          "type": "string",
+          "description": "First recorded arrival time in 24-hour HH:mm format."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional vehicle notes (0..500 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp populated via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp populated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "registrationNumber", "category", "firstVisitDate", "firstArrivalTime", "notes", "createdAt", "updatedAt"]
+    },
+    "VehicleVisit": {
+      "title": "VehicleVisit",
+      "description": "Append-only arrival log entry for a vehicle visit.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "vehicleId": {
+          "type": "string",
+          "description": "Document ID of the associated Vehicle."
+        },
+        "registrationNumber": {
+          "type": "string",
+          "description": "Denormalized vehicle registration number (1..24 chars)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["BUS", "VAN", "LORRY", "CAR", "THREE_WHEELER", "OTHER"],
+          "description": "Denormalized vehicle category enum name."
+        },
+        "photoPath": {
+          "type": "string",
+          "description": "Optional device-local JPEG photograph path (0..600 chars)."
+        },
+        "visitDate": {
+          "type": "string",
+          "description": "Arrival date in yyyy-MM-dd format."
+        },
+        "arrivalTime": {
+          "type": "string",
+          "description": "Arrival time in 24-hour HH:mm format."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional visit notes (0..500 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp populated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "vehicleId", "registrationNumber", "category", "visitDate", "arrivalTime", "notes", "createdAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Append-only food parcel and LKR cash payment record given to a driver.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "vehicleId": {
+          "type": "string",
+          "description": "Document ID of the associated Vehicle."
+        },
+        "visitId": {
+          "type": "string",
+          "description": "Optional document ID of the associated VehicleVisit."
+        },
+        "registrationNumber": {
+          "type": "string",
+          "description": "Denormalized vehicle registration number (1..24 chars)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["BUS", "VAN", "LORRY", "CAR", "THREE_WHEELER", "OTHER"],
+          "description": "Denormalized vehicle category enum name."
+        },
+        "photoPath": {
+          "type": "string",
+          "description": "Optional device-local JPEG photograph path (0..600 chars)."
+        },
+        "parcelsGiven": {
+          "type": "integer",
+          "description": "Non-negative whole number of food parcels given (0..100000)."
+        },
+        "cashPaidLkr": {
+          "type": "number",
+          "description": "Positive cash amount paid in Sri Lankan Rupees (> 0 and <= 100000000)."
+        },
+        "paymentDate": {
+          "type": "string",
+          "description": "Payment date in yyyy-MM-dd format."
+        },
+        "paymentTime": {
+          "type": "string",
+          "description": "Payment time in 24-hour HH:mm format."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional payment notes (0..500 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp populated via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp populated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "vehicleId", "registrationNumber", "category", "parcelsGiven", "cashPaidLkr", "paymentDate", "paymentTime", "notes", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Per-user isolated vehicle registry."
+    },
+    "/users/{userId}/visits/{visitId}": {
+      "schema": { "$ref": "#/entities/VehicleVisit" },
+      "description": "Per-user isolated append-only vehicle arrival history."
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Per-user isolated food parcel and LKR cash payment ledger."
+    }
+  }
+}
